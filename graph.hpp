@@ -20,24 +20,48 @@ using DistanceMatrix = std::vector<Distances>;
 
 constexpr Distance INF = std::numeric_limits<Distance>::max();
 
-template <class Number>
-bool read_number(const char* prompt, Number& value)
+template <typename T>
+inline bool parse_number(const std::string& text, T& value)
 {
-    std::cout << prompt;
-    std::string line;
+    std::istringstream input(text);
 
-    if (!std::getline(std::cin, line)) {
+    if (!(input >> value)) {
         return false;
     }
 
-    std::istringstream input(line);
-    char extra;
-    return (input >> value) && !(input >> extra);
+    input >> std::ws;
+    return input.eof();
+}
+
+template <typename T>
+inline bool read_number(const std::string& message, T& value)
+{
+    std::string input;
+    std::cout << message;
+
+    return std::getline(std::cin, input) &&
+           parse_number(input, value);
+}
+
+inline bool read_parameters(int& n, double& probability)
+{
+    if (!read_number("Enter the number of vertices: ", n) || n <= 0) {
+        std::cerr << "Invalid number of vertices.\n";
+        return false;
+    }
+
+    if (!read_number("Enter edge probability (0-100%): ", probability) ||
+        !(probability >= 0.0 && probability <= 100.0)) {
+        std::cerr << "Invalid edge probability.\n";
+        return false;
+    }
+
+    return true;
 }
 
 inline std::mt19937 create_rng()
 {
-    auto timestamp = static_cast<std::uint64_t>(
+    std::uint64_t timestamp = static_cast<std::uint64_t>(
         std::chrono::system_clock::now().time_since_epoch().count());
 
     std::seed_seq seed{
@@ -46,34 +70,6 @@ inline std::mt19937 create_rng()
     };
 
     return std::mt19937(seed);
-}
-
-inline bool read_parameters(int& n, double& probability)
-{
-    if (!read_number("Enter the number of vertices: ", n) || n <= 0) {
-        std::cerr << "Enter a positive integer.\n";
-        return false;
-    }
-
-    if (!read_number("Enter edge probability (0-100%): ", probability) ||
-        !(probability >= 0.0 && probability <= 100.0)) {
-        std::cerr << "Enter a probability from 0 to 100.\n";
-        return false;
-    }
-
-    return true;
-}
-
-inline bool read_start(int n, int& start)
-{
-    if (!read_number("Enter the starting vertex: ", start) ||
-        start < 1 || start > n) {
-        std::cerr << "Enter a vertex from 1 to " << n << ".\n";
-        return false;
-    }
-
-    --start;
-    return true;
 }
 
 inline Matrix generate_graph(int n, double probability, bool weighted,
@@ -102,24 +98,22 @@ inline Matrix generate_graph(int n, double probability, bool weighted,
     return matrix;
 }
 
-template <class Value>
-void print_matrix(const char* title,
-                  const std::vector<std::vector<Value>>& matrix)
+template <typename T>
+inline void print_matrix(const std::vector<std::vector<T>>& matrix,
+                         const std::string& title)
 {
-    int n = static_cast<int>(matrix.size());
+    std::cout << '\n' << title << '\n';
+    std::cout << std::setw(6) << "";
 
-    std::cout << '\n' << title << ":\n" << std::setw(6) << "";
-
-    for (int j = 0; j < n; ++j) {
+    for (std::size_t j = 0; j < matrix.size(); ++j) {
         std::cout << std::setw(6) << j + 1;
     }
-
     std::cout << '\n';
 
-    for (int i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < matrix.size(); ++i) {
         std::cout << std::setw(6) << i + 1;
 
-        for (Value value : matrix[i]) {
+        for (T value : matrix[i]) {
             std::cout << std::setw(6) << value;
         }
 
@@ -129,11 +123,48 @@ void print_matrix(const char* title,
 
 inline void print_graph(const Matrix& matrix, bool weighted, bool directed)
 {
-    std::cout << '\n' << (weighted ? "Weighted" : "Unweighted")
-              << ' ' << (directed ? "directed" : "undirected")
+    std::cout << '\n'
+              << (weighted ? "Weighted" : "Unweighted")
+              << ' '
+              << (directed ? "directed" : "undirected")
               << " graph\n";
 
-    print_matrix("Adjacency matrix", matrix);
+    print_matrix(matrix, "Adjacency matrix:");
+}
+
+inline bool read_start(int n, int& start)
+{
+    if (!read_number("Enter the starting vertex: ", start) ||
+        start < 1 || start > n) {
+        std::cerr << "Invalid starting vertex.\n";
+        return false;
+    }
+
+    --start;
+    return true;
+}
+
+inline std::vector<int> find_isolated_vertices(const Matrix& matrix)
+{
+    int n = static_cast<int>(matrix.size());
+    std::vector<int> isolated_vertices;
+
+    for (int i = 0; i < n; ++i) {
+        bool isolated = true;
+
+        for (int j = 0; j < n; ++j) {
+            if (matrix[i][j] > 0 || matrix[j][i] > 0) {
+                isolated = false;
+                break;
+            }
+        }
+
+        if (isolated) {
+            isolated_vertices.push_back(i);
+        }
+    }
+
+    return isolated_vertices;
 }
 
 inline Distances shortest_distances(const Matrix& matrix, int start)
@@ -176,10 +207,15 @@ inline Distances shortest_distances(const Matrix& matrix, int start)
     return distance;
 }
 
-inline void print_distances(const Distances& distance, int start)
+inline void print_distances(const Distances& distance, int start = -1)
 {
-    std::cout << "\nShortest distances from vertex " << start + 1 << ":\n";
+    std::cout << "\nDistances";
 
+    if (start >= 0) {
+        std::cout << " from vertex " << start + 1;
+    }
+
+    std::cout << ":\n";
     std::cout << std::setw(10) << "Vertex"
               << std::setw(12) << "Distance" << '\n';
 
@@ -194,13 +230,13 @@ inline void print_distances(const Distances& distance, int start)
 inline DistanceMatrix all_distances(const Matrix& matrix)
 {
     int n = static_cast<int>(matrix.size());
-    DistanceMatrix result(n);
+    DistanceMatrix distances(n);
 
     for (int start = 0; start < n; ++start) {
-        result[start] = shortest_distances(matrix, start);
+        distances[start] = shortest_distances(matrix, start);
     }
 
-    return result;
+    return distances;
 }
 
 inline Distances eccentricities(const DistanceMatrix& distances)
@@ -226,14 +262,14 @@ inline std::string format_metric(Distance value)
     return value == INF ? "INF" : std::to_string(value);
 }
 
-inline void print_vertices_by_eccentricity(const char* title,
-                                          const Distances& eccentricity,
-                                          Distance value)
+inline void print_vertices_by_eccentricity(const Distances& eccentricity,
+                                            Distance expected,
+                                            const std::string& title)
 {
     std::cout << title << ':';
 
     for (std::size_t i = 0; i < eccentricity.size(); ++i) {
-        if (eccentricity[i] == value) {
+        if (eccentricity[i] == expected) {
             std::cout << ' ' << i + 1;
         }
     }
@@ -243,33 +279,28 @@ inline void print_vertices_by_eccentricity(const char* title,
 
 inline void print_characteristics(const DistanceMatrix& distances)
 {
-    print_matrix("Distance matrix", distances);
-    std::cout << "-1 means unreachable.\n";
+    print_matrix(distances, "Distance matrix:");
 
     Distances eccentricity = eccentricities(distances);
-
     Distance radius = *std::min_element(eccentricity.begin(),
                                         eccentricity.end());
-
     Distance diameter = *std::max_element(eccentricity.begin(),
                                           eccentricity.end());
 
-    std::cout << "\nEccentricities:\n";
-
-    std::cout << std::setw(10) << "Vertex"
-              << std::setw(15) << "Eccentricity" << '\n';
+    std::cout << "\nVertex eccentricities:\n";
 
     for (std::size_t i = 0; i < eccentricity.size(); ++i) {
-        std::cout << std::setw(10) << i + 1
-                  << std::setw(15) << format_metric(eccentricity[i]) << '\n';
+        std::cout << "Vertex " << i + 1 << ": "
+                  << format_metric(eccentricity[i]) << '\n';
     }
 
     std::cout << "\nRadius: " << format_metric(radius) << '\n';
     std::cout << "Diameter: " << format_metric(diameter) << '\n';
 
-    print_vertices_by_eccentricity("Central vertices", eccentricity, radius);
-
-    print_vertices_by_eccentricity("Peripheral vertices", eccentricity, diameter);
+    print_vertices_by_eccentricity(eccentricity, radius,
+                                    "Central vertices");
+    print_vertices_by_eccentricity(eccentricity, diameter,
+                                    "Peripheral vertices");
 
     if (diameter == INF) {
         std::cout << "Some vertex pairs are unreachable. INF means infinity.\n";
